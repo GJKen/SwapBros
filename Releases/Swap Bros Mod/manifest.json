@@ -1,7 +1,7 @@
 {
   "name": "Swap_Bros",
   "author": "AlexN",
-  "version_number": "2.1.5",
+  "version_number": "2.1.7",
   "website_url": "https://github.com/alexneargarder/BroforceMods",
   "description": "This mod allows you to instantly swap bros at the press of a button, filter the bros you can spawn as, or always spawn as a single bro.",
   "dependencies": [

@@ -1,6 +1,10 @@
 ## v2.2.0 (unreleased)
 - Added API for cross-mod integration.
 
+## v2.1.7
+- 同步本机已部署的 DLL 和安装信息，包含加入方快捷键、菜单换人及本机玩家与控制器编号对应关系的修复。
+- 本次仅打包既有部署产物，未重新编译或新增实机验收。
+
 ## v2.1.5
 - Fix bug with errors being thrown sometimes when enabling / disabling BroMaker bros.
 - Handle BroMaker custom bro unlocks better.
