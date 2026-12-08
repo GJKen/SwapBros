@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using RocketLib.Utils;
 using UnityEngine;
@@ -27,7 +28,31 @@ namespace Utility_Mod
             MassDelete
         }
 
-        public ContextMenuMode CurrentMode { get; set; } = ContextMenuMode.Normal;
+        private ContextMenuMode currentMode = ContextMenuMode.Normal;
+        public ContextMenuMode CurrentMode
+        {
+            get { return currentMode; }
+            set
+            {
+                if ( value != ContextMenuMode.Normal )
+                {
+                    ExitCurrentMode();
+                }
+                currentMode = value;
+            }
+        }
+
+        public enum MenuContext
+        {
+            NoLevel,
+            LevelPaused,
+            Live
+        }
+
+        private MenuContext openMenuContext = MenuContext.NoLevel;
+        internal Map contextMap;
+        private bool mapLookupFailed;
+        private static MethodInfo unpauseGameObjects;
 
         private static ContextMenuManager instance;
         public ContextMenu CurrentMenu { get; private set; }
@@ -79,6 +104,7 @@ namespace Utility_Mod
             builder = new ContextMenuBuilder( this );
             modes = new ContextMenuModes( this );
             ui = new ContextMenuUI( this );
+            UnityEngine.SceneManagement.SceneManager.sceneLoaded += ( scene, mode ) => mapLookupFailed = false;
         }
 
         void OnDestroy()
@@ -105,7 +131,7 @@ namespace Utility_Mod
             if ( ui.showHelpDialog )
                 return;
 
-            if ( !ShouldProcessInput() )
+            if ( !ShouldProcessInput() || HasLeftMenuContext() )
             {
                 CancelActiveInteractions();
                 return;
@@ -272,6 +298,12 @@ namespace Utility_Mod
             if ( !Main.enabled || !Main.settings.contextMenuEnabled )
                 return;
 
+            if ( HasLeftMenuContext() )
+            {
+                CancelActiveInteractions();
+                return;
+            }
+
             if ( CurrentMode == ContextMenuMode.Grab && modes.grabbedUnit != null && !modes.grabbedUnit.destroyed && modes.grabbedUnit.health > 0 )
             {
                 Vector3 worldPos = GetMouseWorldPosition();
@@ -362,53 +394,122 @@ namespace Utility_Mod
                 return false;
             }
 
+            // The level editor owns right-click while editing, but not on its pause menu.
             if ( Map.isEditing )
             {
-                return false;
-            }
-
-            if ( PauseController.pauseStatus == PauseStatus.MenuPause || PauseController.pauseStatus == PauseStatus.ConfirmationPause )
-            {
-                return false;
-            }
-
-            // Map.Instance and GameModeController.Instance fall back to FindObjectOfType
-            if ( NeedsGameplayContext() && ( GameModeController.Instance == null || Map.Instance == null ) )
-            {
-                return false;
+                Map map = FindMap();
+                if ( map != null && map.gameObject.activeInHierarchy )
+                {
+                    return false;
+                }
             }
 
             return true;
         }
 
-        private bool NeedsGameplayContext()
+        private bool HasLeftMenuContext()
         {
-            return isMenuOpen || isHoldingRightClick || CurrentMode != ContextMenuMode.Normal ||
-                Input.GetMouseButtonDown( 1 ) || Input.GetMouseButtonUp( 1 );
+            bool liveInteraction = CurrentMode != ContextMenuMode.Normal || ( modes != null && modes.isPaintMode );
+            bool menuNeedsLevel = isMenuOpen && openMenuContext != MenuContext.NoLevel;
+            if ( !liveInteraction && !menuNeedsLevel )
+            {
+                return false;
+            }
+
+            MenuContext context = GetMenuContext();
+            return ( liveInteraction && context != MenuContext.Live ) || ( menuNeedsLevel && context < openMenuContext );
+        }
+
+        public MenuContext GetMenuContext()
+        {
+            if ( Map.MapData == null )
+            {
+                return MenuContext.NoLevel;
+            }
+
+            Map map = FindMap();
+            if ( map == null || GameModeController.Instance == null )
+            {
+                return MenuContext.NoLevel;
+            }
+
+            return map.gameObject.activeInHierarchy ? MenuContext.Live : MenuContext.LevelPaused;
+        }
+
+        private Map FindMap()
+        {
+            if ( contextMap == null && !mapLookupFailed )
+            {
+                contextMap = Map.Instance;
+                // Map.Instance falls back to FindObjectOfType, which skips the map an offline pause deactivates.
+                if ( contextMap == null )
+                {
+                    foreach ( Map map in Resources.FindObjectsOfTypeAll<Map>() )
+                    {
+                        if ( map.gameObject.scene.IsValid() )
+                        {
+                            contextMap = map;
+                            break;
+                        }
+                    }
+                }
+                mapLookupFailed = contextMap == null;
+            }
+            return contextMap;
+        }
+
+        // A scene load from a pause leaves every object the pause deactivated, persistent ones included, inactive.
+        public static void ReleasePause()
+        {
+            if ( CutsceneController.InCutscene && CutsceneController.Instance != null )
+            {
+                CutsceneController.Instance.CloseAllCutscenes();
+            }
+
+            if ( PauseController.pauseStatus == PauseStatus.MenuPause )
+            {
+                PauseController.SetPause( PauseStatus.UnPaused );
+            }
+
+            // pauseStatus outlives the scene, so it can be stale on the main menu, where no PauseController exists.
+            if ( PauseController.pauseStatus == PauseStatus.UnPaused )
+            {
+                return;
+            }
+
+            if ( unpauseGameObjects == null )
+            {
+                unpauseGameObjects = typeof( PauseController ).GetMethod( "UnpauseGameObjects", BindingFlags.Static | BindingFlags.NonPublic );
+            }
+            if ( unpauseGameObjects != null )
+            {
+                unpauseGameObjects.Invoke( null, null );
+            }
+            PauseController.pauseStatus = PauseStatus.UnPaused;
+        }
+
+        private static bool LoadsScene( MenuAction action )
+        {
+            switch ( action.Type )
+            {
+                case MenuActionType.PreviousLevel:
+                    return LevelSelectionController.CurrentLevelNum > 0;
+                case MenuActionType.NextLevel:
+                case MenuActionType.RestartLevel:
+                case MenuActionType.GoToLevel:
+                case MenuActionType.GoToStartingLevel:
+                case MenuActionType.GoToCustomCampaignLevel:
+                    return true;
+                default:
+                    return false;
+            }
         }
 
         public void CancelActiveInteractions()
         {
             if ( modes != null )
             {
-                if ( CurrentMode == ContextMenuMode.Grab )
-                {
-                    modes.ReleaseGrabbedUnit();
-                }
-                else if ( CurrentMode == ContextMenuMode.ZiplinePlacement )
-                {
-                    CancelZiplinePlacement();
-                }
-                else if ( CurrentMode == ContextMenuMode.Clone )
-                {
-                    modes.ExitCloneMode();
-                }
-                else if ( CurrentMode == ContextMenuMode.MassDelete )
-                {
-                    CurrentMode = ContextMenuMode.Normal;
-                    modes.isDraggingMassDelete = false;
-                }
-
+                ExitCurrentMode();
                 modes.isPaintMode = false;
             }
 
@@ -418,13 +519,34 @@ namespace Utility_Mod
             CloseMenu();
         }
 
+        private void ExitCurrentMode()
+        {
+            if ( currentMode == ContextMenuMode.Grab )
+            {
+                modes.ReleaseGrabbedUnit();
+            }
+            else if ( currentMode == ContextMenuMode.ZiplinePlacement )
+            {
+                CancelZiplinePlacement();
+            }
+            else if ( currentMode == ContextMenuMode.Clone )
+            {
+                modes.ExitCloneMode();
+            }
+            else if ( currentMode == ContextMenuMode.MassDelete )
+            {
+                CurrentMode = ContextMenuMode.Normal;
+                modes.isDraggingMassDelete = false;
+            }
+        }
+
         private void CancelZiplinePlacement()
         {
             if ( modes.pendingZiplinePoint != null )
             {
                 Destroy( modes.pendingZiplinePoint.gameObject );
-                modes.pendingZiplinePoint = null;
             }
+            modes.pendingZiplinePoint = null;
 
             CurrentMode = ContextMenuMode.Normal;
         }
@@ -458,7 +580,8 @@ namespace Utility_Mod
         private void HandleEnabledMode( bool pressed, bool held, bool released )
         {
             // Handle Shift + right-click for paint mode
-            if ( Input.GetKey( KeyCode.LeftShift ) || Input.GetKey( KeyCode.RightShift ) )
+            bool shiftHeld = Input.GetKey( KeyCode.LeftShift ) || Input.GetKey( KeyCode.RightShift );
+            if ( shiftHeld && ( pressed || held || released ) && ( modes.isPaintMode || GetMenuContext() == MenuContext.Live ) )
             {
                 modes.HandlePaintMode( pressed, held, released );
 
@@ -473,7 +596,7 @@ namespace Utility_Mod
             // Handle right-click while menu is open to repeat last action (but not in special modes)
             if ( pressed && isMenuOpen && CurrentMode == ContextMenuMode.Normal )
             {
-                if ( lastExecutedAction != null )
+                if ( lastExecutedAction != null && openMenuContext == MenuContext.Live )
                 {
                     ExecuteAction( lastExecutedAction, true );  // Use current mouse position
                 }
@@ -502,8 +625,8 @@ namespace Utility_Mod
                 // If menu didn't open and it was a quick click
                 if ( isHoldingRightClick && !isMenuOpen && rightClickHoldTime < Main.settings.contextMenuHoldDuration )
                 {
-                    // Execute quick action if set, otherwise open menu
-                    if ( Main.settings.selectedQuickAction != null )
+                    // Execute quick action if set and usable here, otherwise open menu
+                    if ( Main.settings.selectedQuickAction != null && GetMenuContext() == MenuContext.Live && ContextMenuBuilder.IsActionAvailable( Main.settings.selectedQuickAction, MenuContext.Live ) )
                     {
                         ExecuteAction( Main.settings.selectedQuickAction, true );  // Use current mouse position
                     }
@@ -530,10 +653,12 @@ namespace Utility_Mod
 
             try
             {
+                MenuContext context = GetMenuContext();
                 CurrentMenu = new ContextMenu();
                 CurrentMenu.OnCheckboxToggled = HandleCheckboxToggled;
 
-                builder.BuildMenuItems();
+                builder.BuildMenuItems( context );
+                openMenuContext = context;
 
                 menuOpenPosition = Input.mousePosition;
                 menuOpenWorldPosition = GetMouseWorldPosition();
@@ -801,6 +926,8 @@ namespace Utility_Mod
             {
                 // Execute the grab action
                 action.Execute( worldPos, useCurrentMousePosition );
+                action.TargetUnit = null;
+                action.TargetBlock = null;
 
                 // Close menu unless Ctrl is held
                 if ( !Input.GetKey( KeyCode.LeftControl ) && !Input.GetKey( KeyCode.RightControl ) )
@@ -810,8 +937,15 @@ namespace Utility_Mod
                 return;
             }
 
+            if ( LoadsScene( action ) )
+            {
+                ReleasePause();
+            }
+
             // Execute the action
             bool executed = action.Execute( worldPos, useCurrentMousePosition );
+            action.TargetUnit = null;
+            action.TargetBlock = null;
 
             // Track level edit if recording is enabled
             if ( executed && Main.settings.isRecordingLevelEdits )

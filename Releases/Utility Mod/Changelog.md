@@ -1,11 +1,23 @@
+## v2.4.1 本地维护包
+- 安装包按同步后的上游 Utility 源码重新构建，沿用上游当前版本元数据。
+- 已完成编译打包与双端部署；游戏内行为等待用户验收。
+
 ## v2.5.0 (unreleased)
 - Added scrolling to the right-click menu when it doesn't fit on screen.
 - Added a button to capture the Unity log from the mod manager's log window.
 - Fixed bugs with the right-click menu.
+- Fixed blocks spawned from the right-click menu not breaking or falling properly.
+- Fixed Disable Enemy Spawns blocking bosses, the enemies a level's events need, and the mech airstrike.
 - Allow TankBro's tank to spawn when enemy spawns are disabled.
 - Added fix for reversed and slow scroll wheel in mod manager UI on Linux.
 - Updated Swap Bros integration to use new API.
 - Fix level edits not replaying when dying and restarting on a level.
+- Fixed Ending Skip skipping a level and Helicopter Wait not waiting for every player.
+- Fixed pausing and Slow Time leaving the game frozen or at the wrong speed.
+- Fixed the go to level list showing levels that don't exist and forgetting the chosen starting level.
+- Fixed the right-click menu offering actions that don't work on the main menu and pause menus.
+- Fixed Helicopter Wait sometimes waiting forever for a player who is dead or gone.
+- Fixed the right-click menu's Spawn Object listing objects that place nothing.
 
 ## v2.4.1
 - Added option to go to custom campaigns from right click menu.

@@ -1,5 +1,7 @@
 # Utility Mod
 
+本 fork 的 2.4.1 维护安装包由同步后的上游 Utility 源码构建，包含菜单重复搜索、关卡跳转、右键菜单、联机结算和直升机等待等修正。源码对应上游 `c31a70c` 的 `Utility Mod/`，沿用上游当前 `Info.json` 的 2.4.1 元数据；这些更新在上游日志中归入尚未正式发布的 2.5.0。已编译打包并部署到两端，游戏内行为等待用户验收。
+
 This mod adds a few quality of life features such as being able to instantly go to any level in the campaign, skipping the helicopter section on the world map, speeding up the end of levels, and speeding up the main menu loading. As well as many other things like teleportation, invincibility, etc.
 
 ## Installation Instructions

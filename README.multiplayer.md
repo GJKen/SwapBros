@@ -1,10 +1,17 @@
-# Swap Bros 联机分支
+# BroforceMods 维护分支
 
-本分支 fork 自 [alexneargarder/BroforceMods](https://github.com/alexneargarder/BroforceMods)，独立仓库为 [GJKen/SwapBros](https://github.com/GJKen/SwapBros)，沿用 GPL-3.0。原作者、上游说明和其它插件历史均保留，当前只维护 `Swap Bros Mod/`。
+本分支 fork 自 [alexneargarder/BroforceMods](https://github.com/alexneargarder/BroforceMods)，仓库名称为 [GJKen/SwapBros](https://github.com/GJKen/SwapBros)，沿用 GPL-3.0。上游是多插件仓库；当前维护 `Swap Bros Mod/` 和 `Utility Mod/`，原作者、上游说明和其它插件历史均保留。
 
-在 Broforce-Mods 中以 `SwapBrosMultiplayer` 子模块接入，结构与 BroMakerMultiplayer 一致。本地使用 sparse checkout 显示 `Swap Bros Mod` 和共享 `Scripts`；完整上游历史仍可通过 Git 访问。
+在 Broforce-Mods 中以 `SwapBrosMultiplayer` 子模块接入，结构与 BroMakerMultiplayer 一致。本地使用 sparse checkout 显示两个维护插件、对应 `Releases/` 目录和共享 `Scripts`；完整上游历史仍可通过 Git 访问。
+
+## 安装包
+
+- [Swap Bros 2.1.7](Releases/Swap%20Bros%20Mod/AlexN-Swap_Bros-2.1.7.zip)：联机换人修复。
+- [Utility Mod 2.4.1](Releases/Utility%20Mod/AlexN-Utility_Mod-2.4.1.zip)：由同步后的上游 Utility 源码重新构建，沿用上游当前版本元数据；安装与功能见[插件说明](Releases/Utility%20Mod/README.md)。
 
 ## 当前修复
+
+`Utility Mod/` 与上游 `c31a70c` 的对应目录一致，已舍弃本分支的 Utility 源码改动。上游包含控制器与地图重复搜索、关卡跳转、右键菜单、联机结算和直升机等待等修正；更新日志归在尚未正式发布的 2.5.0 下，本维护安装包沿用上游 `Info.json` 的 2.4.1 元数据。已重新编译打包并部署到两端，游戏内行为等待用户验收。
 
 2.1.6 修复加入方的快捷键和菜单换人。2.1.7 修正其菜单回归：`Local Player 1 Options` 对应本机第一个已加入的玩家，即使实际控制器编号不是 0；键位编辑和读取使用该玩家的真实 `controllerNum`，选角状态仍按联机 `playerNum` 保存，换人只操作本机拥有的玩家。保留 `Main.GetSelectedBroHeroType(int)`，兼容当前 CustomMapMultiplayer 的反射调用。
 

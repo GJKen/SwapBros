@@ -41,10 +41,13 @@ namespace Utility_Mod
             }
         }
 
-        static IEnumerator ReplayLevelEditsDelayed()
+        static IEnumerator ReplayLevelEditsDelayed( Map map )
         {
             // Wait a bit to ensure level is fully loaded
             yield return new WaitForSeconds( 0.5f );
+
+            if ( map == null || map != Map.Instance )
+                yield break;
 
             // Replay the edits
             ContextMenuManager.ReplayLevelEdits();
@@ -141,6 +144,10 @@ namespace Utility_Mod
                     }
                 }
                 ++nextCampaign;
+                if ( nextCampaign >= Main.campaignList.Length )
+                {
+                    return false;
+                }
 
                 foreach ( WorldTerritory3D ter in ___territories3D )
                 {
@@ -160,68 +167,59 @@ namespace Utility_Mod
             }
         }
 
-        [HarmonyPatch( typeof( WorldMapController ), "Update" )]
-        public static class WorldMapController_Update_Patch
-        {
-            public static WorldMapController instance;
-            static void Prefix( WorldMapController __instance )
-            {
-                if ( !Main.enabled )
-                    return;
-
-                instance = __instance;
-            }
-        }
-
         [HarmonyPatch( typeof( GameModeController ), "LevelFinish" )]
+        [HarmonyPriority( Priority.Low )]
         static class GameModeController_LevelFinish_Patch
         {
-            static bool Prefix( GameModeController __instance, LevelResult result )
+            static bool Prefix( LevelResult result, out bool __state )
             {
+                __state = GameModeController.LevelFinished;
+
                 if ( !Main.enabled )
                 {
                     return true;
                 }
 
-                // Check if helicopter should wait for other players
-                if ( Main.settings.helicopterWait )
+                // Registered IDs share Connect's mutated SID, so RPCs to this level no longer resolve and LevelFinished stays false
+                if ( Main.settings.loopCurrent && LevelTornDown() )
                 {
-                    if ( result != LevelResult.Success || ( HeroController.GetPlayersOnHelicopterAmount() == 0 ) )
-                    {
-                        return true;
-                    }
+                    return false;
+                }
 
-                    if ( HeroController.GetPlayersOnHelicopterAmount() == HeroController.GetPlayersAliveCount() )
-                    {
-                        Helicopter_Leave_Patch.attachCalled = false;
-                        Main.helicopter.Leave();
-                        return true;
-                    }
-                    else
+                // Check if helicopter should wait for other players
+                if ( Main.settings.helicopterWait && result == LevelResult.Success && HeroController.GetPlayersOnHelicopterAmount() > 0 )
+                {
+                    if ( HeroController.GetPlayersOnHelicopterAmount() != HeroController.GetPlayersAliveCount() )
                     {
                         return false;
                     }
+
+                    Helicopter_Leave_Patch.attachCalled = false;
+                    // Null on portal levels
+                    if ( Main.helicopter != null )
+                    {
+                        Main.helicopter.Leave();
+                    }
                 }
 
-                if ( Main.settings.loopCurrent && result == LevelResult.Success )
+                if ( Main.settings.loopCurrent && result == LevelResult.Success && !__state )
                 {
                     bool temp = Main.settings.disableConfirm;
                     Main.settings.disableConfirm = true;
                     PauseMenu_RestartLevel_Patch.Prefix( null );
                     Main.settings.disableConfirm = temp;
+
+                    // A host's RPCs now carry the next level's session ID and would reach that level. A client only sent a request.
+                    return !LevelTornDown();
                 }
 
                 return true;
             }
 
-            static void Postfix( GameModeController __instance, LevelResult result )
+            static void Postfix( LevelResult result, bool __runOriginal, bool __state )
             {
-                if ( !Main.enabled )
-                {
-                    return;
-                }
-
-                if ( Main.settings.endingSkip && ( result == LevelResult.Success ) && !( ( GameState.Instance.campaignName == "WM_City2(mouse)" && GameState.Instance.levelNumber == 4 ) || ( GameState.Instance.campaignName == "WM_City2(mouse)" && GameState.Instance.levelNumber == 5 ) ) )
+                // MakeFinishInstant after the level outcome has run makes it run again
+                if ( Main.enabled && Main.settings.endingSkip && !Main.settings.loopCurrent && result == LevelResult.Success && __runOriginal && !__state && GameModeController.LevelFinished )
                 {
                     GameModeController.MakeFinishInstant();
                 }
@@ -268,8 +266,6 @@ namespace Utility_Mod
         {
             public static void Prefix()
             {
-                lastReplayedLevelKey = "";
-
                 if ( ContextMenuManager.Instance != null )
                 {
                     ContextMenuManager.Instance.CancelActiveInteractions();
@@ -313,9 +309,14 @@ namespace Utility_Mod
                     return true;
                 }
 
-                if ( mookPrefab is MookArmouredGuy && mookPrefab.GetComponent<TankBroTank>() != null )
+                Map map = Map.Instance;
+                if ( map != null && map.sharedObjectsReference != null )
                 {
-                    return true;
+                    SharedLevelObjectsHolder shared = map.sharedObjectsReference.Asset;
+                    if ( shared != null && ( mookPrefab == shared.tankBroTank || mookPrefab == shared.mechDrop ) )
+                    {
+                        return true;
+                    }
                 }
 
                 return false;
@@ -336,6 +337,93 @@ namespace Utility_Mod
             }
         }
 
+        [HarmonyPatch( typeof( HellBoneWormMiniboss ), "FireProjectile" )]
+        static class HellBoneWormMiniboss_FireProjectile_Patch
+        {
+            static IEnumerable<CodeInstruction> Transpiler( IEnumerable<CodeInstruction> instructions, ILGenerator generator )
+            {
+                MethodInfo spawnMethod = AccessTools.Method( typeof( MapController ), "SpawnMook_Networked" );
+                MethodInfo enableHeadCollidersMethod = AccessTools.Method( typeof( HellBoneWormMiniboss ), "EnableHeadColliders" );
+                var codeMatcher = new CodeMatcher( instructions, generator );
+
+                IEnumerable<CodeInstruction> Unchanged( string anchor )
+                {
+                    Main.mod.Logger.Warning( $"HellBoneWormMiniboss_FireProjectile_Patch: Could not find {anchor}" );
+                    return instructions;
+                }
+
+                codeMatcher.MatchEndForward(
+                        new CodeMatch( i => i.Calls( spawnMethod ) ),
+                        new CodeMatch( i => i.IsStloc() )
+                    );
+                if ( !codeMatcher.IsValid )
+                {
+                    return Unchanged( "the stored spawn result" );
+                }
+
+                CodeInstruction store = codeMatcher.Instruction;
+                int guardPos = codeMatcher.Pos + 1;
+
+                codeMatcher.MatchStartForward(
+                        new CodeMatch( OpCodes.Ldarg_0 ),
+                        new CodeMatch( i => i.Calls( enableHeadCollidersMethod ) )
+                    );
+                if ( !codeMatcher.IsValid )
+                {
+                    return Unchanged( "the EnableHeadColliders call" );
+                }
+
+                Label skipLabel = generator.DefineLabel();
+                codeMatcher.Labels.Add( skipLabel );
+
+                codeMatcher.Start().Advance( guardPos );
+                CodeInstruction load = LoadLocal( store );
+                codeMatcher.Instruction.MoveLabelsTo( load );
+                codeMatcher.Insert( load, new CodeInstruction( OpCodes.Brfalse, skipLabel ) );
+
+                return codeMatcher.InstructionEnumeration();
+            }
+
+            static CodeInstruction LoadLocal( CodeInstruction store )
+            {
+                OpCode opcode = store.opcode;
+                if ( opcode == OpCodes.Stloc_0 )
+                {
+                    return new CodeInstruction( OpCodes.Ldloc_0 );
+                }
+                if ( opcode == OpCodes.Stloc_1 )
+                {
+                    return new CodeInstruction( OpCodes.Ldloc_1 );
+                }
+                if ( opcode == OpCodes.Stloc_2 )
+                {
+                    return new CodeInstruction( OpCodes.Ldloc_2 );
+                }
+                if ( opcode == OpCodes.Stloc_3 )
+                {
+                    return new CodeInstruction( OpCodes.Ldloc_3 );
+                }
+                return new CodeInstruction( opcode == OpCodes.Stloc_S ? OpCodes.Ldloc_S : OpCodes.Ldloc, store.operand );
+            }
+        }
+
+        [HarmonyPatch( typeof( HeroLevelExitPortal ), "Update" )]
+        static class HeroLevelExitPortal_Update_Patch
+        {
+            static HeroLevelExitPortal openSentFor;
+
+            static void Postfix( HeroLevelExitPortal __instance, bool ___opened )
+            {
+                if ( !Main.enabled || !Main.settings.disableEnemySpawn || Map.isEditing || ___opened || __instance == openSentFor )
+                {
+                    return;
+                }
+
+                openSentFor = __instance;
+                Networking.Networking.RPC( PID.TargetAll, (RpcSignature)Delegate.CreateDelegate( typeof( RpcSignature ), __instance, AccessTools.Method( typeof( HeroLevelExitPortal ), "OpenPortal" ) ) );
+            }
+        }
+
         [HarmonyPatch( typeof( Map ), "PlaceDoodad" )]
         static class Map_PlaceDoodad
         {
@@ -346,12 +434,105 @@ namespace Utility_Mod
                     return true;
                 }
 
-                if ( doodad.type == DoodadType.Mook || doodad.type == DoodadType.Alien || doodad.type == DoodadType.HellEnemy || doodad.type == DoodadType.AlienBoss || doodad.type == DoodadType.HellBoss || doodad.type == DoodadType.Vehicle )
+                if ( !IsSuppressedEnemy( __instance, doodad ) )
+                {
+                    return true;
+                }
+
+                if ( !string.IsNullOrEmpty( doodad.tag ) && IsTagReferencedByTriggers( doodad.tag ) )
+                {
+                    return true;
+                }
+
+                return false;
+            }
+
+            static bool IsSuppressedEnemy( Map map, DoodadInfo doodad )
+            {
+                switch ( doodad.type )
+                {
+                    case DoodadType.Mook:
+                    case DoodadType.Alien:
+                    case DoodadType.Vehicle:
+                        return true;
+                    case DoodadType.HellEnemy:
+                        return !IsBoneWormMiniboss( map, doodad.variation );
+                    default:
+                        return false;
+                }
+            }
+
+            static bool IsTagReferencedByTriggers( string tag )
+            {
+                MapData mapData = Map.MapData;
+                if ( mapData == null || mapData.TriggerList == null )
                 {
                     return false;
                 }
 
-                return true;
+                foreach ( TriggerInfo trigger in mapData.TriggerList )
+                {
+                    if ( trigger == null )
+                    {
+                        continue;
+                    }
+
+                    if ( trigger.type == TriggerType.Entity && TagsMatch( trigger.tag, tag ) )
+                    {
+                        return true;
+                    }
+
+                    if ( trigger.actions == null )
+                    {
+                        continue;
+                    }
+
+                    foreach ( TriggerActionInfo action in trigger.actions )
+                    {
+                        string referencedTag = null;
+                        if ( action is ExecuteFunctionActionInfo )
+                        {
+                            referencedTag = ( (ExecuteFunctionActionInfo)action ).entity;
+                        }
+                        else if ( action is LevelEventActionInfo )
+                        {
+                            referencedTag = ( (LevelEventActionInfo)action ).triggerName;
+                        }
+                        else if ( action is CharacterActionInfo )
+                        {
+                            referencedTag = ( (CharacterActionInfo)action ).characterTag;
+                        }
+
+                        if ( TagsMatch( referencedTag, tag ) )
+                        {
+                            return true;
+                        }
+                    }
+                }
+
+                return false;
+            }
+
+            static bool TagsMatch( string referencedTag, string tag )
+            {
+                return !string.IsNullOrEmpty( referencedTag ) && string.Equals( referencedTag, tag, StringComparison.OrdinalIgnoreCase );
+            }
+
+            static bool IsBoneWormMiniboss( Map map, int variation )
+            {
+                if ( map.sharedObjectsReference == null )
+                {
+                    return false;
+                }
+
+                SharedLevelObjectsHolder shared = map.sharedObjectsReference.Asset;
+                if ( shared == null || shared.hellEnemies == null || variation < 0 || variation >= shared.hellEnemies.Length )
+                {
+                    return false;
+                }
+
+                GameObject prefab = shared.hellEnemies[variation];
+                return prefab != null && prefab.GetComponent<AlienMinibossSandWorm>() != null;
             }
         }
 
@@ -405,7 +586,7 @@ namespace Utility_Mod
                             // Otherwise use the delayed replay for normal spawns
                             if ( ContextMenuManager.Instance != null )
                             {
-                                ContextMenuManager.Instance.StartCoroutine( ReplayLevelEditsDelayed() );
+                                ContextMenuManager.Instance.StartCoroutine( ReplayLevelEditsDelayed( Map.Instance ) );
                             }
                         }
                     }
@@ -448,6 +629,10 @@ namespace Utility_Mod
         {
             public static void Prefix( MainMenu __instance )
             {
+                // Runs while the mod is disabled too, or a level jump's flag outlives the jump
+                Main.goToLevelWithoutSave = false;
+                Main.goToLevelCreditBlocked = false;
+
                 if ( !Main.enabled || !Main.settings.quickMainMenu )
                 {
                     return;
@@ -510,6 +695,49 @@ namespace Utility_Mod
                 }
 
                 return true;
+            }
+        }
+
+        // Loading a campaign renames it to its stored spelling (WM_HELL becomes WM_Hell), so names match ignoring case
+        [HarmonyPatch( typeof( PlayerProgress ), "SetLastArcadeFinishedLevel" )]
+        static class PlayerProgress_SetLastArcadeFinishedLevel_Patch
+        {
+            public static bool Prefix()
+            {
+                if ( Main.enabled && Main.goToLevelWithoutSave
+                    && Array.Exists( Main.actualCampaignNames, name => string.Equals( name, GameState.Instance.campaignName, StringComparison.OrdinalIgnoreCase ) ) )
+                {
+                    return false;
+                }
+
+                return true;
+            }
+        }
+
+        [HarmonyPatch( typeof( WorldMapProgressController ), "Awake" )]
+        static class WorldMapProgressController_Awake_Patch
+        {
+            public static void Prefix()
+            {
+                Main.goToLevelCreditBlocked = false;
+            }
+        }
+
+        [HarmonyPatch( typeof( WorldMapProgressController ), "SetCurrentTerritoryStartLevel" )]
+        static class WorldMapProgressController_SetCurrentTerritoryStartLevel_Patch
+        {
+            public static bool Prefix()
+            {
+                return !Main.enabled || !Main.GoToLevelCreditBlocked();
+            }
+        }
+
+        [HarmonyPatch( typeof( WorldMapProgressController ), "FinishCampaign" )]
+        static class WorldMapProgressController_FinishCampaign_Patch
+        {
+            public static bool Prefix()
+            {
+                return !Main.enabled || !Main.GoToLevelCreditBlocked();
             }
         }
 
@@ -647,7 +875,7 @@ namespace Utility_Mod
         {
             public static void Prefix()
             {
-                if ( !Main.enabled || !Main.settings.suppressAnnouncer )
+                if ( !Main.enabled || !Main.settings.suppressAnnouncer || Map.MapData == null )
                 {
                     return;
                 }
@@ -704,6 +932,66 @@ namespace Utility_Mod
             }
         }
 
+        [HarmonyPatch( typeof( DirtBlock ), "ShowBrokenBackground", new Type[] { } )]
+        static class DirtBlock_ShowBrokenBackground_Patch
+        {
+            static bool Prefix( DirtBlock __instance )
+            {
+                return __instance.backgroundPrefabs != null;
+            }
+        }
+
+        // LoadSceneCore nulls MapData for a reload, while Map stays alive until the scene unloads at the end of the frame.
+        static bool LevelTornDown()
+        {
+            return Map.MapData == null && Map.Instance != null;
+        }
+
+        static bool AllPlayersAboard()
+        {
+            return HeroController.GetPlayersOnHelicopterAmount() > 0 && HeroController.GetPlayersOnHelicopterAmount() == HeroController.GetPlayersAliveCount();
+        }
+
+        // IsOverFinish only calls LevelFinish on the boarding player's own machine
+        static void FinishLevelIfAllAboard()
+        {
+            if ( !GameModeController.LevelFinished && AllPlayersAboard() )
+            {
+                GameModeController.LevelFinish( LevelResult.Success );
+                Map.StartLevelEndExplosionsOverNetwork();
+            }
+        }
+
+        [HarmonyPatch( typeof( HeroController ), "AttachHeroToHelicopter" )]
+        static class HeroController_AttachHeroToHelicopter_Patch
+        {
+            // The RPC runs heli.Leave() before the hero is aboard, and AttachToHelicopter only runs on the boarding player's machine
+            static void Prefix( TestVanDammeAnim hero, Helicopter heli )
+            {
+                if ( !Main.enabled )
+                {
+                    return;
+                }
+
+                if ( hero != null && heli != null )
+                {
+                    Helicopter_Leave_Patch.attachCalled = true;
+                }
+            }
+
+            static void Postfix( TestVanDammeAnim hero, Helicopter heli, bool startExplosions )
+            {
+                // startExplosions is false on HelicopterFake and trigger-won levels, where boarding doesn't finish the level
+                if ( !Main.enabled || !Main.settings.helicopterWait || hero == null || heli == null || !startExplosions )
+                {
+                    return;
+                }
+
+                HeroController_Update_Patch.playerArrived = true;
+                FinishLevelIfAllAboard();
+            }
+        }
+
         // Make helicopter wait for players
         [HarmonyPatch( typeof( TestVanDammeAnim ), "AttachToHelicopter" )]
         static class TestVanDammeAnim_AttachToHelicopter_Patch
@@ -738,6 +1026,58 @@ namespace Utility_Mod
             }
         }
 
+        [HarmonyPatch( typeof( Map ), "Awake" )]
+        static class Map_Awake_Patch
+        {
+            static void Postfix()
+            {
+                lastReplayedLevelKey = "";
+                Helicopter_Leave_Patch.attachCalled = false;
+                HeroController_Update_Patch.playerArrived = false;
+                Main.helicopter = null;
+            }
+        }
+
+        // Runs while the mod is disabled too, or a destroyed map stays cached.
+        [HarmonyPatch( typeof( Map ), "OnDestroy" )]
+        static class Map_OnDestroy_Patch
+        {
+            static void Postfix()
+            {
+                if ( ContextMenuManager.Instance != null )
+                {
+                    ContextMenuManager.Instance.contextMap = null;
+                }
+            }
+        }
+
+        // StartLevelEndExplosionsOverNetwork reads MapData, which is null after a restart
+        [HarmonyPatch( typeof( Map ), "StartLevelEndExplosionsOverNetwork" )]
+        static class Map_StartLevelEndExplosionsOverNetwork_Patch
+        {
+            static bool Prefix()
+            {
+                return !Main.enabled || !Main.settings.loopCurrent || !LevelTornDown();
+            }
+        }
+
+        [HarmonyPatch( typeof( TestVanDammeAnim ), "SuckIntoPortal" )]
+        static class TestVanDammeAnim_SuckIntoPortal_Patch
+        {
+            static void Postfix( TestVanDammeAnim __instance )
+            {
+                if ( !Main.enabled || !Main.settings.helicopterWait )
+                {
+                    return;
+                }
+
+                // IsOverFinish only sets this after calling LevelFinish and starting the level end explosions
+                __instance.isOnHelicopter = true;
+                HeroController_Update_Patch.playerArrived = true;
+                FinishLevelIfAllAboard();
+            }
+        }
+
         // Make helicopter wait for players
         [HarmonyPatch( typeof( Map ), "StartLevelEndExplosions" )]
         static class Map_StartLevelEndExplosions_Patch
@@ -769,15 +1109,37 @@ namespace Utility_Mod
                 if ( !Main.enabled || !Main.settings.helicopterWait )
                     return;
 
-                if ( GameModeController.IsHardcoreMode && ( ( ( HeroController.GetPlayersOnHelicopterAmount() == ( HeroController.GetPlayersAliveCount() ) && HeroController.GetPlayersOnHelicopterAmount() > 0 ) ) || ( HeroController.GetTotalLives() == 0 ) ) )
+                if ( GameModeController.IsHardcoreMode && ( AllPlayersAboard() || ( HeroController.GetTotalLives() == 0 ) ) )
                 {
                     GameModeController.LevelFinish( LevelResult.ForcedFail );
                 }
-                if ( !GameModeController.IsHardcoreMode && HeroController.GetPlayersOnHelicopterAmount() == HeroController.GetPlayersAliveCount() && HeroController.GetPlayersOnHelicopterAmount() > 0 )
+                if ( !GameModeController.IsHardcoreMode && AllPlayersAboard() )
                 {
                     GameModeController.LevelFinish( LevelResult.Success );
                 }
 
+            }
+        }
+
+        [HarmonyPatch( typeof( HeroController ), "Update" )]
+        static class HeroController_Update_Patch
+        {
+            public static bool playerArrived = false;
+            static void Postfix()
+            {
+                if ( !Main.enabled || !Main.settings.helicopterWait || !playerArrived || LevelTornDown() || GameModeController.LevelFinished || !AllPlayersAboard() )
+                {
+                    return;
+                }
+
+                if ( GameModeController.IsHardcoreMode && HeroController.GetPlayersPlayingCount() > HeroController.GetPlayersAliveCount() )
+                {
+                    GameModeController.LevelFinish( LevelResult.ForcedFail );
+                }
+                else
+                {
+                    FinishLevelIfAllAboard();
+                }
             }
         }
 

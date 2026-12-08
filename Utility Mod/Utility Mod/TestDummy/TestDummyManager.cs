@@ -7,7 +7,7 @@ namespace Utility_Mod
 {
     public static class TestDummyManager
     {
-        private static readonly List<TestDummy> activeDummies = new List<TestDummy>();
+        internal static readonly List<TestDummy> activeDummies = new List<TestDummy>();
         private static GameObject hiddenRoot;
 
         private static GameObject GetHiddenRoot()
@@ -57,6 +57,9 @@ namespace Utility_Mod
             clone.transform.position = position;
             clone.name = "TestDummy";
             clone.SetActive( true );
+            // An RPC passes a unit by its network ID, so an unregistered dummy arrives as null.
+            NID baseID = Registry.AllocatePlayerUniqueID();
+            Registry.RegisterGameObject( ref baseID, clone );
             // Map.HitUnits checks unit.X/Y, not transform.
             dummy.SetXY( position.x, position.y );
 
@@ -92,7 +95,6 @@ namespace Utility_Mod
 
         public static List<TestDummy> GetActiveDummies()
         {
-            activeDummies.RemoveAll( d => d == null );
             return activeDummies;
         }
 

@@ -51,7 +51,6 @@ namespace Utility_Mod
             "UNITED STATES OF AMERICA",
             "WHITE HOUSE",
             "Alien Challenge",
-            "Bombardment Challenge",
             "Ammo Challenge",
             "Dash Challenge",
             "Mech Challenge",
@@ -60,8 +59,7 @@ namespace Utility_Mod
             "MUSCLETEMPLE1",
             "MUSCLETEMPLE2",
             "MUSCLETEMPLE3",
-            "MUSCLETEMPLE4",
-            "MUSCLETEMPLE5"
+            "MUSCLETEMPLE4"
         };
 
         public static string[] campaignDisplayNames = new string[]
@@ -69,9 +67,9 @@ namespace Utility_Mod
             "Campaign 1", "Campaign 2", "Campaign 3", "Campaign 4", "Campaign 5",
             "Campaign 6", "Campaign 7", "Campaign 8", "Campaign 9", "Campaign 10",
             "Campaign 11", "Campaign 12", "Campaign 13", "Campaign 14", "Campaign 15",
-            "White House", "Alien Challenge", "Bombardment Challenge", "Ammo Challenge",
+            "White House", "Alien Challenge", "Ammo Challenge",
             "Dash Challenge", "Mech Challenge", "MacBrover Challenge", "Time Bro Challenge",
-            "Muscle Temple 1", "Muscle Temple 2", "Muscle Temple 3", "Muscle Temple 4", "Muscle Temple 5"
+            "Muscle Temple 1", "Muscle Temple 2", "Muscle Temple 3", "Muscle Temple 4"
         };
 
         public static string[] actualCampaignNames = new string[]
@@ -93,7 +91,6 @@ namespace Utility_Mod
             "WM_HELL",
             "WM_Whitehouse",
             "Challenge_Alien",
-            "Challenge_Bombardment1",
             "Challenge_Ammo",
             "Challenge_Dash",
             "Challenge_Mech1",
@@ -102,8 +99,38 @@ namespace Utility_Mod
             "MuscleTemple_1",
             "MuscleTemple_2",
             "MuscleTemple_3",
-            "MuscleTemple_4",
-            "WM_Intro(mouse)"
+            "MuscleTemple_4"
+        };
+
+        // WM_Intro is also chinaWestTerrain's campaign, but that territory never unlocks
+        internal static readonly string[] campaignTerritoryNames = new string[]
+        {
+            "vietnamTerrain",
+            "cambodiaTerrain",
+            "indonesiaTerrain",
+            "hongkongTerrain",
+            "indiaTerrain",
+            "philippinesTerrain",
+            "southKoreaTerrain",
+            "newGuineaTerrain",
+            "kazakhstanTerrain",
+            "ukraineTerrain",
+            "panamaTerrain",
+            "congoTerrain",
+            "hawaiiTerrain",
+            "amazonTerrain",
+            "hellTerrain",
+            "usaTerrain",
+            "ellenChallengeTerrain",
+            "ammoChallengeTerrain",
+            "dashChallengeTerrain",
+            "mechChallengeTerrain",
+            "macbroverChallengeTerrain",
+            "timebroChallengeTerrain",
+            "chinaEastTerrainMuscle",
+            "australiaTerrainMuscle",
+            "afghanistanTerrainMuscle",
+            "chileTerrainMuscle"
         };
 
         public static Dropdown controllerDropdown;
@@ -122,6 +149,12 @@ namespace Utility_Mod
         public static bool skipNextMenu = false;
 
         public static bool loadedLevel = false;
+
+        public static bool goToLevelWithoutSave = false;
+
+        public static bool goToLevelCreditBlocked = false;
+
+        public static bool TimeIsStopped => Time.timeScale == 0f;
 
         public static float levelStartedCounter = 0f;
 
@@ -253,7 +286,7 @@ namespace Utility_Mod
             SwapBrosIntegration.Initialize( msg => mod.Logger.Log( msg ) );
 
             lastCampaignNum = -1;
-            campaignNum = new Dropdown( 125, 150, 200, 300, campaignDisplayNames, settings.campaignNum );
+            campaignNum = new Dropdown( 125, 150, 200, 300, campaignDisplayNames, Mathf.Min( settings.campaignNum, campaignDisplayNames.Length - 1 ) );
 
 
             levelNum = new Dropdown( 400, 150, 150, 300, levelList, settings.levelNum );
@@ -404,7 +437,7 @@ namespace Utility_Mod
             if ( !enabled ) return;
 
             // Update current character reference
-            if ( HeroController.Instance != null && HeroController.players != null && HeroController.players[0] != null )
+            if ( HeroController.InstanceExists && HeroController.players != null && HeroController.players[0] != null )
             {
                 currentCharacter = HeroController.players[0].character;
             }
@@ -520,12 +553,12 @@ namespace Utility_Mod
 
             if ( settings.quickLoadScene )
             {
-                if ( loadedScene && HeroController.Instance != null && HeroController.players != null && HeroController.players[0] != null )
+                if ( loadedScene && HeroController.InstanceExists && HeroController.players != null && HeroController.players[0] != null )
                 {
                     currentCharacter = HeroController.players[0].character;
                 }
             }
-            else if ( HeroController.Instance != null && HeroController.players != null && HeroController.players[0] != null )
+            else if ( HeroController.InstanceExists && HeroController.players != null && HeroController.players[0] != null )
             {
                 currentCharacter = HeroController.players[0].character;
             }
@@ -625,7 +658,7 @@ namespace Utility_Mod
             {
                 if ( kvp.Value && !keybindings[kvp.Key][0].isSettingKey )
                 {
-                    // Assignment completed, check if key was assigned or cancelled
+                    // Assignment completed, check if key was assigned or canceled
                     if ( keybindings[kvp.Key].HasAnyKeysAssigned() )
                     {
                         if ( !activeKeybindings.Contains( kvp.Key ) )
@@ -783,9 +816,9 @@ namespace Utility_Mod
 
                     if ( GUILayout.Button( new GUIContent( "Unlock All Levels", "Only works on the world map screen" ), GUILayout.ExpandWidth( false ) ) )
                     {
-                        if ( HarmonyPatches.WorldMapController_Update_Patch.instance != null )
+                        if ( WorldMapController.instance != null )
                         {
-                            WorldTerritory3D[] territories = Traverse.Create( HarmonyPatches.WorldMapController_Update_Patch.instance ).Field( "territories3D" ).GetValue() as WorldTerritory3D[];
+                            WorldTerritory3D[] territories = Traverse.Create( WorldMapController.instance ).Field( "territories3D" ).GetValue() as WorldTerritory3D[];
                             foreach ( WorldTerritory3D ter in territories )
                             {
                                 if ( ter.properties.state != TerritoryState.Liberated && ter.properties.state != TerritoryState.AlienLiberated )
@@ -812,13 +845,18 @@ namespace Utility_Mod
                     {
                         GUILayout.BeginHorizontal();
                         {
-                            campaignNum.OnGUI( modEntry );
+                            SyncLevelDropdowns();
+
+                            bool campaignPicked = campaignNum.OnGUI( modEntry );
 
                             DetermineLevelsInCampaign();
 
-                            levelNum.OnGUI( modEntry );
+                            bool levelPicked = levelNum.OnGUI( modEntry );
 
-                            Main.settings.levelNum = levelNum.indexNumber;
+                            if ( campaignPicked || levelPicked )
+                            {
+                                SetStartingLevel( campaignNum.indexNumber, levelNum.indexNumber );
+                            }
 
                             if ( GUILayout.Button( new GUIContent( "Go to level" ), WindowScaling.ScaledWidth( 100 ) ) )
                             {
@@ -852,8 +890,11 @@ namespace Utility_Mod
                                 lastRect.y += 25;
                                 lastRect.width += 500;
 
-                                controllerDropdown.OnGUI( modEntry );
-                                Main.settings.goToLevelControllerNum = controllerDropdown.indexNumber;
+                                controllerDropdown.indexNumber = Main.settings.goToLevelControllerNum;
+                                if ( controllerDropdown.OnGUI( modEntry ) )
+                                {
+                                    Main.settings.goToLevelControllerNum = controllerDropdown.indexNumber;
+                                }
 
                                 if ( GUI.tooltip != previousToolTip )
                                 {
@@ -1016,7 +1057,7 @@ namespace Utility_Mod
 
                 GUILayout.Label( "Time Slow Factor: " + settings.slowTimeFactor );
 
-                if ( settings.slowTimeFactor != ( settings.slowTimeFactor = GUILayout.HorizontalSlider( settings.slowTimeFactor, 0, 5, WindowScaling.ScaledWidth( 200 ) ) ) )
+                if ( settings.slowTimeFactor != ( settings.slowTimeFactor = GUILayout.HorizontalSlider( settings.slowTimeFactor, 0, 5, WindowScaling.ScaledWidth( 200 ) ) ) && settings.slowTime )
                 {
                     Main.StartTimeSlow();
                 }
@@ -1445,7 +1486,7 @@ namespace Utility_Mod
             GUILayout.Space( 10 );
 
             GUILayout.BeginHorizontal();
-            string speedText = settings.isGamePaused ? "Game Speed: PAUSED" : $"Game Speed: {settings.gameSpeedMultiplier:F2}x";
+            string speedText = TimeIsStopped ? "Game Speed: PAUSED" : $"Game Speed: {settings.gameSpeedMultiplier:F2}x";
             GUILayout.Label( speedText, WindowScaling.ScaledWidth( 200 ) );
             GUILayout.EndHorizontal();
 
@@ -2121,13 +2162,14 @@ namespace Utility_Mod
                     break;
 
                 case "Go to level":
+                    SyncLevelDropdowns();
                     GoToLevel( campaignNum.indexNumber, levelNum.indexNumber );
                     break;
 
                 case "Unlock All Levels":
-                    if ( HarmonyPatches.WorldMapController_Update_Patch.instance != null )
+                    if ( WorldMapController.instance != null )
                     {
-                        WorldTerritory3D[] territories = Traverse.Create( HarmonyPatches.WorldMapController_Update_Patch.instance ).Field( "territories3D" ).GetValue() as WorldTerritory3D[];
+                        WorldTerritory3D[] territories = Traverse.Create( WorldMapController.instance ).Field( "territories3D" ).GetValue() as WorldTerritory3D[];
                         foreach ( WorldTerritory3D ter in territories )
                         {
                             if ( ter.properties.state != TerritoryState.Liberated && ter.properties.state != TerritoryState.AlienLiberated )
@@ -2364,10 +2406,13 @@ namespace Utility_Mod
                     break;
 
                 case "Pause/Unpause Game":
-                    settings.isGamePaused = !settings.isGamePaused;
-                    if ( settings.isGamePaused )
+                    if ( !TimeIsStopped )
                     {
                         Time.timeScale = 0f;
+                    }
+                    else if ( settings.slowTime )
+                    {
+                        StartTimeSlow();
                     }
                     else
                     {
@@ -2377,9 +2422,8 @@ namespace Utility_Mod
 
                 case "Increase Game Speed":
                     float increaseAmount = shiftHeld ? settings.gameSpeedStep * 5f : settings.gameSpeedStep;
-                    if ( settings.isGamePaused )
+                    if ( TimeIsStopped )
                     {
-                        settings.isGamePaused = false;
                         settings.gameSpeedMultiplier = increaseAmount;
                     }
                     else
@@ -2391,7 +2435,7 @@ namespace Utility_Mod
                     break;
 
                 case "Decrease Game Speed":
-                    if ( !settings.isGamePaused )
+                    if ( !TimeIsStopped )
                     {
                         float decreaseAmount = shiftHeld ? settings.gameSpeedStep * 5f : settings.gameSpeedStep;
                         settings.gameSpeedMultiplier -= decreaseAmount;
@@ -2402,7 +2446,6 @@ namespace Utility_Mod
 
                 case "Reset Game Speed":
                     settings.gameSpeedMultiplier = 1.0f;
-                    settings.isGamePaused = false;
                     Time.timeScale = 1.0f;
                     break;
 
@@ -2720,8 +2763,42 @@ namespace Utility_Mod
             return currentBlock;
         }
 
+        public static bool HasThemePrefab( BlockType blockType )
+        {
+            ThemeHolder theme = Map.Instance.activeTheme;
+            switch ( blockType )
+            {
+                case BlockType.Statue:
+                    return theme.blockPrefabStatueBlock != null;
+                case BlockType.BeeHive:
+                    return theme.blockBeeHive != null;
+                case BlockType.AlienExplodingFlesh:
+                    return theme.blockPrefabAlienExplodingFlesh != null;
+                case BlockType.AlienBarbShooter:
+                    return theme.blockPrefabAlienBarbShooter != null;
+                default:
+                    return true;
+            }
+        }
+
+        public static bool HasThemePrefab( SpawnableDoodadType doodadType )
+        {
+            switch ( doodadType )
+            {
+                case SpawnableDoodadType.Tree:
+                    return Map.Instance.activeTheme.trees.Length > 0;
+                default:
+                    return true;
+            }
+        }
+
         public static bool SpawnBlock( Vector3 position, BlockType blockType )
         {
+            if ( !HasThemePrefab( blockType ) )
+            {
+                return false;
+            }
+
             int column = (int)Mathf.Round( position.x / 16f );
             int row = (int)Mathf.Round( position.y / 16f );
 
@@ -2740,18 +2817,146 @@ namespace Utility_Mod
             return SpawnBlockInternal( row, column, blockType );
         }
 
+        static Block GetFootprintPrefab( BlockType blockType )
+        {
+            switch ( blockType )
+            {
+                case BlockType.Dirt:
+                    return Map.Instance.activeTheme.blockPrefabEarth;
+                case BlockType.Boulder:
+                    return Map.Instance.activeTheme.boulders[0].GetComponent<Block>();
+                case BlockType.BoulderBig:
+                    return Map.Instance.activeTheme.boulders[1].GetComponent<Block>();
+                case BlockType.StandardCage:
+                    return Map.Instance.sharedObjectsReference.Asset.standardCage;
+                case BlockType.Crate:
+                    return Map.Instance.activeTheme.blockPrefabWood[0];
+                default:
+                    return null;
+            }
+        }
+
+        static bool TryGetFootprint( Block prefab, int column, int row, List<GridPoint> cells )
+        {
+            cells.Add( new GridPoint( column, row ) );
+
+            bool isBigEarth = prefab.groundType == GroundType.Earth && prefab.size == 2;
+            if ( isBigEarth || prefab is Cage )
+            {
+                GridPoint[] extraCells = { new GridPoint( column + 1, row ), new GridPoint( column, row - 1 ), new GridPoint( column + 1, row - 1 ) };
+                foreach ( GridPoint cell in extraCells )
+                {
+                    if ( IsInsideMap( cell.c, cell.r ) )
+                    {
+                        cells.Add( cell );
+                    }
+                    // The game writes a 2x2 earth block's extra cells without a bounds check, unlike a cage's
+                    else if ( isBigEarth )
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            int width;
+            int height;
+            GetGridSize( prefab, out width, out height );
+            for ( int c = column; c < column + width; ++c )
+            {
+                for ( int r = row; r < row + height; ++r )
+                {
+                    if ( ( c != column || r != row ) && IsInsideMap( c, r ) )
+                    {
+                        cells.Add( new GridPoint( c, r ) );
+                    }
+                }
+            }
+            return true;
+        }
+
+        static void GetGridSize( Block block, out int width, out int height )
+        {
+            width = 1;
+            height = 1;
+            if ( block is BoulderBlock )
+            {
+                width = ( block as BoulderBlock ).collumnWidth;
+                height = ( block as BoulderBlock ).rowHeight;
+            }
+            else if ( block is BrazierBlock )
+            {
+                width = ( block as BrazierBlock ).collumnWidth;
+                height = ( block as BrazierBlock ).rowHeight;
+            }
+            else if ( block is FireBinDoodad )
+            {
+                width = ( block as FireBinDoodad ).collumnWidth;
+                height = ( block as FireBinDoodad ).rowHeight;
+            }
+        }
+
+        static bool IsInsideMap( int column, int row )
+        {
+            return column >= 0 && column < Map.MapData.Width && row >= 0 && row < Map.MapData.Height;
+        }
+
+        static bool IsFootprintFree( Block prefab, int column, int row )
+        {
+            List<GridPoint> cells = new List<GridPoint>();
+            if ( !TryGetFootprint( prefab, column, row, cells ) )
+            {
+                return false;
+            }
+            foreach ( GridPoint cell in cells )
+            {
+                if ( Map.blocks[cell.c, cell.r] != null && !Map.blocks[cell.c, cell.r].destroyed )
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        static void ClaimPendingFootprint( Block block )
+        {
+            if ( Map.isEditing )
+            {
+                return;
+            }
+            Cage cage = block as Cage;
+            if ( cage != null )
+            {
+                // StartFalling frees the cells only when PlaceCageBlocks has set hasPlacedBlocks
+                Traverse.Create( cage ).Method( "PlaceCageBlocks" ).GetValue();
+                Map.RegisterCage( cage );
+            }
+            int width;
+            int height;
+            GetGridSize( block, out width, out height );
+            for ( int c = block.collumn; c < block.collumn + width; ++c )
+            {
+                for ( int r = block.row; r < block.row + height; ++r )
+                {
+                    if ( ( c != block.collumn || r != block.row ) && IsInsideMap( c, r ) )
+                    {
+                        Map.blocks[c, r] = block;
+                    }
+                }
+            }
+        }
+
         public static bool SpawnBlockInternal( int row, int column, BlockType blockType, Block prefabOverride = null )
         {
             Block block = null;
 
+            Block footprintPrefab = prefabOverride ?? GetFootprintPrefab( blockType );
+            if ( footprintPrefab != null && !IsFootprintFree( footprintPrefab, column, row ) )
+            {
+                return false;
+            }
+
             if ( prefabOverride != null )
             {
-                if ( prefabOverride.groundType == GroundType.Earth && prefabOverride.size == 2 &&
-                    ( column + 1 >= Map.MapData.Width || row - 1 < 0 ) )
-                {
-                    return false;
-                }
-
                 // When we have a prefab override, replicate the core PlaceGround logic
                 // This handles the vast majority of blocks correctly
 
@@ -2809,36 +3014,40 @@ namespace Utility_Mod
             }
 
             if ( block == null ) return false;
-            if ( !IsBridgeGroundType( block.groundType ) )
+            // Map.LoadArea runs this setup only on blocks of size 1
+            if ( block.size == 1 )
             {
-                if ( column > 0 && Map.blocks[column - 1, row] != null )
+                if ( !IsBridgeGroundType( block.groundType ) )
                 {
-                    block.HideLeft();
+                    if ( column > 0 && Map.blocks[column - 1, row] != null )
+                    {
+                        block.HideLeft();
+                    }
+                    if ( column < Map.MapData.Width - 1 && Map.blocks[column + 1, row] != null )
+                    {
+                        block.HideRight();
+                    }
+                    if ( row > 0 && Map.blocks[column, row - 1] != null )
+                    {
+                        block.HideBelow();
+                    }
+                    if ( row < Map.MapData.Height - 1 && Map.blocks[column, row + 1] != null )
+                    {
+                        block.HideAbove();
+                    }
                 }
-                if ( column < Map.MapData.Width - 1 && Map.blocks[column + 1, row] != null )
+                Block aboveBlock = null;
+                Block belowBlock = null;
+                if ( row < Map.MapData.Height - 1 && Map.blocks[column, row + 1] != null )
                 {
-                    block.HideRight();
+                    aboveBlock = Map.blocks[column, row + 1];
                 }
                 if ( row > 0 && Map.blocks[column, row - 1] != null )
                 {
-                    block.HideBelow();
+                    belowBlock = Map.blocks[column, row - 1];
                 }
-                if ( row < Map.MapData.Height - 1 && Map.blocks[column, row + 1] != null )
-                {
-                    block.HideAbove();
-                }
+                block.SetupBlock( row, column, aboveBlock, belowBlock );
             }
-            Block aboveBlock = null;
-            Block belowBlock = null;
-            if ( row < Map.MapData.Height - 1 && Map.blocks[column, row + 1] != null )
-            {
-                aboveBlock = Map.blocks[column, row + 1];
-            }
-            if ( row > 0 && Map.blocks[column, row - 1] != null )
-            {
-                belowBlock = Map.blocks[column, row - 1];
-            }
-            block.SetupBlock( column, row, aboveBlock, belowBlock );
             block.RegisterBlockOnNetwork();
             if ( block is DirtBlock )
             {
@@ -2848,6 +3057,9 @@ namespace Utility_Mod
                 dirtBlock.backgroundEdgesPrefabs = null;
             }
             block.FirstFrame();
+            block.SecondFrame();
+            // Cages, boulders, braziers and fire bins claim their other cells only in their first Update
+            ClaimPendingFootprint( block );
 
             return true;
         }
@@ -2872,6 +3084,11 @@ namespace Utility_Mod
 
         public static GameObject SpawnDoodad( Vector3 position, SpawnableDoodadType doodadType )
         {
+            if ( !HasThemePrefab( doodadType ) )
+            {
+                return null;
+            }
+
             int column = (int)Mathf.Round( position.x / 16f );
             int row = (int)Mathf.Round( position.y / 16f );
 
@@ -3025,14 +3242,15 @@ namespace Utility_Mod
                 case 13: return 5;
                 case 14: return 5;
                 case 15: return 14;
+                case 24: return 2;
+                case 25: return 2;
+                case 26: return 2;
                 default: return 1;
             }
         }
 
         static void DetermineLevelsInCampaign()
         {
-            Main.settings.campaignNum = campaignNum.indexNumber;
-
             if ( lastCampaignNum != campaignNum.indexNumber )
             {
                 int numberOfLevels = GetLevelCountForCampaign( campaignNum.indexNumber );
@@ -3046,20 +3264,121 @@ namespace Utility_Mod
             lastCampaignNum = campaignNum.indexNumber;
         }
 
+        static void SyncLevelDropdowns()
+        {
+            if ( !settings.isCustomCampaignStarting )
+            {
+                campaignNum.indexNumber = Mathf.Clamp( settings.campaignNum, 0, campaignDisplayNames.Length - 1 );
+            }
+
+            DetermineLevelsInCampaign();
+
+            if ( !settings.isCustomCampaignStarting )
+            {
+                levelNum.indexNumber = Mathf.Clamp( settings.levelNum, 0, levelNum.list.Length - 1 );
+            }
+        }
+
+        public static void SetStartingLevel( int campaignIndex, int levelIndex )
+        {
+            settings.isCustomCampaignStarting = false;
+            settings.customCampaignWorkshopId = "";
+            settings.campaignNum = campaignIndex;
+            settings.levelNum = levelIndex;
+        }
+
+        internal static int FindCampaignSaveSlot()
+        {
+            WorldMapProgressSaveSlot[] saveSlots = PlayerProgress.Instance.saveSlots;
+            for ( int i = 0; i < saveSlots.Length; i++ )
+            {
+                if ( saveSlots[i] != null && !saveSlots[i].worldMapIsHardcoreCampaign )
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
+        internal static bool IsTerritoryOpen( WorldMapProgress progress, string territoryName )
+        {
+            TerritoryProgress territory = progress == null ? null : progress.GetTerritoryProgress( territoryName );
+            if ( territory == null )
+            {
+                return false;
+            }
+
+            switch ( territory.state )
+            {
+                case TerritoryState.TerroristBase:
+                case TerritoryState.Infested:
+                case TerritoryState.TerroristBurning:
+                case TerritoryState.Hell:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        internal static bool GoToLevelCreditBlocked()
+        {
+            if ( !LevelSelectionController.IsInWorldMapCampaign() || LevelSelectionController.IsCustomCampaign() || GameState.Instance.currentWorldmapSave == null )
+            {
+                return false;
+            }
+
+            if ( Connect.IsOffline || Connect.IsHost )
+            {
+                return goToLevelCreditBlocked;
+            }
+
+            // Clients run the level-finish writes on the host's synced save but never see the host's jump
+            int campaignIndex = Array.FindIndex( actualCampaignNames, name => string.Equals( name, GameState.Instance.campaignName, StringComparison.OrdinalIgnoreCase ) );
+            if ( campaignIndex < 0 )
+            {
+                return false;
+            }
+
+            string territory = campaignTerritoryNames[campaignIndex];
+            WorldMapProgress progress = WorldMapProgressController.currentProgress;
+            return progress != null && !string.Equals( progress.currentTerritoryName, territory, StringComparison.OrdinalIgnoreCase ) && !IsTerritoryOpen( progress, territory );
+        }
+
         public static void GoToLevel( int campaignIndex, int levelIndex, string customCampaignName = null, bool customCampaignIsPublished = false )
         {
+            bool isCustomCampaign = !string.IsNullOrEmpty( customCampaignName );
+
+            int saveSlot = FindCampaignSaveSlot();
+
+            if ( !isCustomCampaign && !Connect.IsOffline && saveSlot < 0 && !( HeroController.IsPlayerPlaying( 0 ) && GameState.Instance.currentWorldmapSave != null ) )
+            {
+                mod.Logger.Log( "Go to Level needs a campaign save to jump in an online game. Start or continue a campaign first." );
+                return;
+            }
+
             if ( !Main.settings.cameraShake )
             {
                 PlayerOptions.Instance.cameraShakeAmount = 0f;
             }
 
+            if ( !HeroController.IsPlayerPlaying( 0 ) || GameState.Instance.currentWorldmapSave == null )
+            {
+                // Setup save slot
+                if ( saveSlot >= 0 )
+                {
+                    PlayerProgress.currentWorldMapSaveSlot = saveSlot;
+                    GameState.Instance.currentWorldmapSave = PlayerProgress.Instance.saveSlots[saveSlot];
+                }
+                else
+                {
+                    GameState.Instance.currentWorldmapSave = null;
+                }
+            }
+
             // Setup player 1 if they haven't yet joined (like if we're calling this function on the main menu
             if ( !HeroController.IsPlayerPlaying( 0 ) )
             {
-                // Setup save slot
-                PlayerProgress.currentWorldMapSaveSlot = 0;
-                GameState.Instance.currentWorldmapSave = PlayerProgress.Instance.saveSlots[0];
-
                 int playerNumber = 0;
                 PID pid = PID.MyID;
                 string playerName = PlayerOptions.Instance.playerName;
@@ -3073,8 +3392,7 @@ namespace Utility_Mod
 
             LevelSelectionController.ResetLevelAndGameModeToDefault();
             GameState.Instance.ResetToDefault();
-
-            bool isCustomCampaign = !string.IsNullOrEmpty( customCampaignName );
+            goToLevelCreditBlocked = false;
 
             if ( isCustomCampaign )
             {
@@ -3090,21 +3408,35 @@ namespace Utility_Mod
 
                 LevelSelectionController.CurrentLevelNum = levelIndex;
                 GameState.Instance.returnToWorldMap = false;
+                goToLevelWithoutSave = false;
             }
             else
             {
                 // Built-in campaign setup
-                if ( campaignIndex >= 0 && campaignIndex < actualCampaignNames.Length )
+                if ( campaignIndex < 0 || campaignIndex >= actualCampaignNames.Length )
                 {
-                    GameState.Instance.campaignName = actualCampaignNames[campaignIndex];
-                    LevelSelectionController.CurrentLevelNum = levelIndex;
+                    campaignIndex = 0;
+                    levelIndex = 0;
                 }
-                else
+                GameState.Instance.campaignName = actualCampaignNames[campaignIndex];
+                LevelSelectionController.CurrentLevelNum = levelIndex;
+                GameState.Instance.returnToWorldMap = GameState.Instance.currentWorldmapSave != null;
+                goToLevelWithoutSave = GameState.Instance.currentWorldmapSave == null;
+
+                if ( GameState.Instance.currentWorldmapSave != null )
                 {
-                    GameState.Instance.campaignName = actualCampaignNames[0];
-                    LevelSelectionController.CurrentLevelNum = 0;
+                    string territory = campaignTerritoryNames[campaignIndex];
+                    if ( IsTerritoryOpen( WorldMapProgressController.currentProgress, territory ) )
+                    {
+                        WorldMapProgressController.SetCurrentTerritoryName( territory );
+                        WorldMapProgressController.SaveProgress( true );
+                        WorldMapProgressController.SavePreviousProgress();
+                    }
+                    else
+                    {
+                        goToLevelCreditBlocked = true;
+                    }
                 }
-                GameState.Instance.returnToWorldMap = true;
             }
 
             GameState.Instance.loadMode = MapLoadMode.Campaign;
@@ -3192,7 +3524,6 @@ namespace Utility_Mod
             switch ( territory.properties.territoryName )
             {
                 case "VIETMAN": territory.SetState( TerritoryState.TerroristBase ); break;
-                case "Bombardment Challenge": territory.SetState( TerritoryState.TerroristBase ); break;
                 case "HAWAII": territory.SetState( TerritoryState.Infested ); break;
                 case "INDONESIA": territory.SetState( TerritoryState.TerroristBase ); break;
                 case "DEM. REP. OF CONGO": territory.SetState( TerritoryState.Infested ); break;
@@ -3217,7 +3548,6 @@ namespace Utility_Mod
                 case "Time Bro Challenge": territory.SetState( TerritoryState.TerroristBase ); break;
                 case "NEW GUINEA": territory.SetState( TerritoryState.TerroristBurning ); break;
                 case "MUSCLETEMPLE1": territory.SetState( TerritoryState.TerroristBase ); break;
-                case "MUSCLETEMPLE5": territory.SetState( TerritoryState.TerroristBase ); break;
                 case "Alien Challenge": territory.SetState( TerritoryState.TerroristBase ); break;
             }
 
@@ -3234,6 +3564,10 @@ namespace Utility_Mod
         {
             HeroController.CancelTimeBroBoost();
             HeroController.TimeBroBoostHeroes( 0 );
+            if ( settings.slowTimeFactor == 0f )
+            {
+                Time.timeScale = settings.gameSpeedMultiplier;
+            }
         }
 
         public static bool TryGetFinalCheckpointPos( out Vector3 position )
@@ -3280,8 +3614,22 @@ namespace Utility_Mod
             return Vector3.zero;
         }
 
+        internal static void GetEditorMapPosition( out string file, out int index )
+        {
+            Campaign campaign = LevelEditorGUI.campaign;
+            int mapIndex = campaign != null ? Array.IndexOf( campaign.levels, Map.MapData ) : -1;
+            file = mapIndex >= 0 && !string.IsNullOrEmpty( campaign.name ) ? campaign.name : PlayerOptions.Instance.LastCustomLevel;
+            index = mapIndex < 0 ? 0 : mapIndex;
+        }
+
         public static string GetCurrentLevelKey()
         {
+            if ( LevelEditorGUI.levelEditorActive )
+            {
+                GetEditorMapPosition( out string file, out int index );
+                return $"{file}#{index}";
+            }
+
             return $"{GameState.Instance.campaignName}_{GameState.Instance.levelNumber}";
         }
 
